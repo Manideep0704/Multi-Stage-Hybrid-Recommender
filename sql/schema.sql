@@ -6,8 +6,11 @@
 --
 -- HOW TO RUN:
 --   pip install duckdb
---   python -c "import duckdb; duckdb.sql(open('sql/schema.sql').read())"
---   OR use the companion script: python sql/run_queries.py
+--   python sql/run_queries.py              (runs all queries interactively)
+--   python sql/run_queries.py --section 2  (runs only Section 2 queries)
+--
+-- NOTE: Do NOT run this file with duckdb.sql() directly — it executes only
+--       one statement. Use run_queries.py which handles multi-statement files.
 -- =============================================================================
 
 
@@ -248,23 +251,24 @@ ORDER BY split;
 
 -- Q4.2: Leakage check — users in BOTH train and test (expected: most users)
 -- These are users we CAN evaluate. Users only in test = cold-start at eval time.
-SELECT
-    COUNT(DISTINCT t.customer_id) AS in_both,
-    (SELECT COUNT(DISTINCT customer_id) FROM transactions
-     WHERE t_dat >= DATE '2020-09-08')  AS test_users_total,
-    ROUND(
-        COUNT(DISTINCT t.customer_id) * 100.0 /
-        (SELECT COUNT(DISTINCT customer_id) FROM transactions
-         WHERE t_dat >= DATE '2020-09-08'), 2
-    ) AS pct_evaluable
-FROM (
+WITH train_users AS (
     SELECT DISTINCT customer_id FROM transactions WHERE t_dat <  DATE '2020-09-08'
-) AS train_users
-JOIN (
-    SELECT DISTINCT customer_id AS customer_id FROM transactions
-    WHERE t_dat >= DATE '2020-09-08'
-) AS test_users USING (customer_id)
-AS t;
+),
+test_users AS (
+    SELECT DISTINCT customer_id FROM transactions WHERE t_dat >= DATE '2020-09-08'
+),
+both_users AS (
+    SELECT customer_id FROM train_users
+    INTERSECT
+    SELECT customer_id FROM test_users
+)
+SELECT
+    (SELECT COUNT(*) FROM both_users)      AS in_both,
+    (SELECT COUNT(*) FROM test_users)      AS test_users_total,
+    ROUND(
+        (SELECT COUNT(*) FROM both_users) * 100.0 /
+        (SELECT COUNT(*) FROM test_users), 2
+    )                                      AS pct_evaluable;
 
 -- Q4.3: New items in test not seen in train (cold-start items)
 SELECT

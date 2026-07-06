@@ -19,10 +19,10 @@ pd.set_option('display.max_columns', 20)
 pd.set_option('display.width', 120)
 pd.set_option('display.float_format', '{:,.4f}'.format)
 
-# ── Connect & register views ──────────────────────────────────────────────────
+# ------------------------------------------------------------------------------
 con = duckdb.connect()
 
-print("⏳ Registering DuckDB views over CSVs (no copy)...")
+print("[*] Registering DuckDB views over CSVs (no copy)...")
 con.execute("""
     CREATE OR REPLACE VIEW articles AS
         SELECT * FROM read_csv_auto('dataset/articles.csv');
@@ -39,9 +39,9 @@ con.execute("""
             CAST(sales_channel_id AS TINYINT) AS sales_channel_id
         FROM read_csv_auto('dataset/transactions_train.csv');
 """)
-print("✅ Views ready\n")
+print("[OK] Views ready\n")
 
-# ── Query definitions ─────────────────────────────────────────────────────────
+# ------------------------------------------------------------------------------
 QUERIES = {
     "1.1 Row counts per table": """
         SELECT 'articles'     AS tbl, COUNT(*) AS n FROM articles
@@ -199,6 +199,27 @@ QUERIES = {
         GROUP BY split ORDER BY split
     """,
 
+    "4.2 Leakage check — evaluable users in both splits": """
+        WITH train_users AS (
+            SELECT DISTINCT customer_id FROM transactions WHERE t_dat <  DATE '2020-09-08'
+        ),
+        test_users AS (
+            SELECT DISTINCT customer_id FROM transactions WHERE t_dat >= DATE '2020-09-08'
+        ),
+        both_users AS (
+            SELECT customer_id FROM train_users
+            INTERSECT
+            SELECT customer_id FROM test_users
+        )
+        SELECT
+            (SELECT COUNT(*) FROM both_users)  AS in_both,
+            (SELECT COUNT(*) FROM test_users)  AS test_users_total,
+            ROUND(
+                (SELECT COUNT(*) FROM both_users) * 100.0 /
+                (SELECT COUNT(*) FROM test_users), 2
+            )                                  AS pct_evaluable
+    """,
+
     "4.3 New (cold-start) items in test set": """
         SELECT COUNT(DISTINCT article_id) AS new_items_in_test
         FROM transactions
@@ -217,18 +238,18 @@ def run_all(section_filter=None):
         if section_filter and not name.startswith(section_filter):
             continue
 
-        print(f"\n{'─'*70}")
-        print(f"  📌 Q{name}")
-        print(f"{'─'*70}")
+        print(f"\n{'-'*70}")
+        print(f"  [Q] {name}")
+        print(f"{'-'*70}")
         try:
             result = con.execute(sql.strip()).df()
             print(result.to_string(index=False))
         except Exception as e:
-            print(f"  ❌ Error: {e}")
+            print(f"  [Error] {e}")
 
-    print(f"\n{'═'*70}")
-    print("  ✅ All queries complete")
-    print(f"{'═'*70}\n")
+    print(f"\n{'='*70}")
+    print("  [DONE] All queries complete")
+    print(f"{'='*70}\n")
 
 
 if __name__ == "__main__":
